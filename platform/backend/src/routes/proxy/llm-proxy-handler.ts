@@ -248,6 +248,7 @@ export async function handleLLMProxy<
   let perKeyBaseUrl: string | undefined;
   let wasJwksAuthenticated = false;
   let wasVirtualKeyResolved = false;
+  let virtualKeyId: string | undefined;
 
   // 1. Try JWKS auth if the agent has an external identity provider configured
   const jwksResult = await attemptJwksAuth(
@@ -288,6 +289,7 @@ export async function handleLLMProxy<
       );
       apiKey = virtualResult.apiKey;
       perKeyBaseUrl = virtualResult.baseUrl;
+      virtualKeyId = virtualResult.virtualKeyId;
       wasVirtualKeyResolved = true;
     } catch (error) {
       if (error instanceof ApiError && error.statusCode === 401) {
@@ -312,7 +314,7 @@ export async function handleLLMProxy<
       `[${providerName}Proxy] Checking usage limits`,
     );
     const limitViolation =
-      await LimitValidationService.checkLimitsBeforeRequest(resolvedAgentId);
+      await LimitValidationService.checkLimitsBeforeRequest(resolvedAgentId, userId, virtualKeyId);
 
     if (limitViolation) {
       const [_refusalMessage, contentMessage] = limitViolation;

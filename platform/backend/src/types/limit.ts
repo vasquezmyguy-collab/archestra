@@ -10,7 +10,7 @@ import { schema } from "@/database";
  * Entity types that can have limits applied
  */
 // TODO: need to make a database migration to migrate agent -> profile
-export const LimitEntityTypeSchema = z.enum(["organization", "team", "agent"]);
+export const LimitEntityTypeSchema = z.enum(["organization", "team", "agent", "user", "virtual_key"]);
 export type LimitEntityType = z.infer<typeof LimitEntityTypeSchema>;
 
 /**
@@ -73,13 +73,12 @@ export const CreateLimitSchema = InsertLimitSchema.omit({
         return false;
       }
     }
-    // Validation: token_cost requires non-empty model array and should not have mcp or tool specificity
+    // Validation: token_cost allows either:
+    //   - a non-empty model array (specific models budget), OR
+    //   - null/undefined model (all models budget / global budget)
+    // Should not have mcp or tool specificity
     if (data.limitType === "token_cost") {
-      if (
-        !data.model ||
-        !Array.isArray(data.model) ||
-        data.model.length === 0
-      ) {
+      if (data.model && (!Array.isArray(data.model) || data.model.length === 0)) {
         return false;
       }
       if (data.mcpServerName || data.toolName) {

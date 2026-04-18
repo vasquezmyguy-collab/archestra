@@ -637,6 +637,7 @@ class InteractionModel {
    */
   static async updateUsageAfterInteraction(
     interaction: InsertInteraction & { id: string },
+    virtualKeyId?: string,
   ): Promise<void> {
     try {
       // Calculate token usage for this interaction
@@ -745,6 +746,32 @@ class InteractionModel {
           outputTokens,
         ),
       );
+
+      // Update user-level token cost limits (if userId is present on the interaction)
+      if (interaction.userId) {
+        updatePromises.push(
+          LimitModel.updateTokenLimitUsage(
+            "user",
+            interaction.userId,
+            model,
+            inputTokens,
+            outputTokens,
+          ),
+        );
+      }
+
+      // Update virtual key-level token cost limits (if virtualKeyId is provided)
+      if (virtualKeyId) {
+        updatePromises.push(
+          LimitModel.updateTokenLimitUsage(
+            "virtual_key",
+            virtualKeyId,
+            model,
+            inputTokens,
+            outputTokens,
+          ),
+        );
+      }
 
       // Execute all updates in parallel
       await Promise.all(updatePromises);

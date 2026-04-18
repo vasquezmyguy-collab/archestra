@@ -21,7 +21,9 @@ class LimitModel {
       .values(data)
       .returning();
 
-    // For token_cost limits, initialize model usage records
+    // For token_cost limits with specific models, initialize model usage records
+    // When model is null/undefined (all-models budget), we skip initialization
+    // because usage records are created on-demand per model as requests come in
     if (
       limit.limitType === "token_cost" &&
       limit.model &&
@@ -248,6 +250,7 @@ class LimitModel {
     );
     try {
       // Find all token_cost limits for this entity that include this model
+      // OR have null model (all-models budget)
       const limits = await db
         .select({ id: schema.limitsTable.id })
         .from(schema.limitsTable)
@@ -256,8 +259,11 @@ class LimitModel {
             eq(schema.limitsTable.entityType, entityType),
             eq(schema.limitsTable.entityId, entityId),
             eq(schema.limitsTable.limitType, "token_cost"),
-            // Check if model is in the JSONB array
-            sql`${schema.limitsTable.model} ? ${model}`,
+            // Check if model is in the JSONB array OR model is NULL (all-models budget)
+            or(
+              sql`${schema.limitsTable.model} ? ${model}`,
+              isNull(schema.limitsTable.model),
+            ),
           ),
         );
 
@@ -502,6 +508,8 @@ export class LimitValidationService {
    */
   static async checkLimitsBeforeRequest(
     agentId: string,
+    userId?: string,
+    virtualKeyId?: string,
   ): Promise<null | [string, string]> {
     try {
       logger.info(
@@ -642,6 +650,45 @@ export class LimitValidationService {
           );
         }
       }
+      // Check user-level limits (if userId is provided)
+      if (userId) {
+        logger.info(
+          `[LimitValidation] Checking user-level limits for user: ${userId}`,
+        );
+        const userLimitViolation =
+          await LimitValidationService.checkEntityLimits("user", userId);
+        if (userLimitViolation) {
+          logger.info(
+            `[LimitValidation] BLOCKED by user-level limit for user: ${userId}`,
+          );
+          return userLimitViolation;
+        }
+        logger.info(
+          `[LimitValidation] User-level limits OK for user: ${userId}`,
+        );
+      }
+
+      // Check virtual key-level limits (if virtualKeyId is provided)
+      if (virtualKeyId) {
+        logger.info(
+          `[LimitValidation] Checking virtual_key-level limits for virtual key: ${virtualKeyId}`,
+        );
+        const vkLimitViolation =
+          await LimitValidationService.checkEntityLimits(
+            "virtual_key",
+            virtualKeyId,
+          );
+        if (vkLimitViolation) {
+          logger.info(
+            `[LimitValidation] BLOCKED by virtual_key-level limit for virtual key: ${virtualKeyId}`,
+          );
+          return vkLimitViolation;
+        }
+        logger.info(
+          `[LimitValidation] Virtual_key-level limits OK for virtual key: ${virtualKeyId}`,
+        );
+      }
+
       logger.info(
         `[LimitValidation] All limits OK for agent: ${agentId} - ALLOWING request`,
       );
@@ -659,7 +706,7 @@ export class LimitValidationService {
    * Check if current token cost usage has exceeded limits for a specific entity
    */
   private static async checkEntityLimits(
-    entityType: "organization" | "team" | "agent",
+    entityType: LimitEntityType,
     entityId: string,
   ): Promise<null | [string, string]> {
     try {
